@@ -1,0 +1,22 @@
+{
+  "name": "brewstamp",
+  "version": "1.0.0",
+  "description": "Self-service café loyalty card studio",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

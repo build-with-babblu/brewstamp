@@ -1,0 +1,97 @@
+import { randomBytes } from "node:crypto";
+import { NextResponse } from "next/server";
+import { hasDatabase, store } from "../../../lib/store";
+
+export const dynamic = "force-dynamic";
+const id = () => randomBytes(18).toString("hex");
+const reply = (data, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
+const clean = (v, max) => typeof v === "string" ? v.trim().slice(0, max) : "";
+const colors = ["#285b4c", "#8b452f", "#435b85", "#704c76", "#263c3a"];
+const settings = (b) => ({
+  name: clean(b.name, 70), reward: clean(b.reward, 90),
+  goal: Math.min(20, Math.max(2, Math.round(Number(b.goal) || 8))),
+  color: colors.includes(b.color) ? b.color : colors[0],
+  logo: typeof b.logo === "string" && b.logo.length < 350000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.logo) ? b.logo : "",
+});
+const publicProgram = (p) => ({ id: p.id, name: p.name, reward: p.reward, goal: p.goal, color: p.color, logo: p.logo || "" });
+
+export async function GET(req) {
+  const url = new URL(req.url);
+  if (url.searchParams.has("status")) return reply({ connected: hasDatabase() });
+  if (!hasDatabase()) return reply({ error: "Database is not connected." }, 503);
+  try {
+    const sql = await store();
+    const key = req.headers.get("x-owner-key");
+    if (key) {
+      const [p] = await sql`SELECT * FROM brew_programs WHERE owner_key = ${key}`;
+      if (!p) return reply({ error: "Workspace not found." }, 404);
+      const cards = await sql`SELECT * FROM brew_cards WHERE program_id = ${p.id} ORDER BY created_at DESC`;
+      const events = await sql`SELECT e.*, c.customer FROM brew_events e JOIN brew_cards c ON c.id = e.card_id WHERE e.program_id = ${p.id} ORDER BY e.created_at DESC LIMIT 30`;
+      return reply({ program: publicProgram(p), cards, events });
+    }
+    const programId = url.searchParams.get("program");
+    const cardId = url.searchParams.get("card");
+    if (cardId) {
+      const [c] = await sql`SELECT * FROM brew_cards WHERE id = ${cardId}`;
+      if (!c) return reply({ error: "Card not found." }, 404);
+      const [p] = await sql`SELECT * FROM brew_programs WHERE id = ${c.program_id}`;
+      return reply({ program: publicProgram(p), card: { id: c.id, customer: c.customer, stamps: c.stamps, rewards: c.rewards } });
+    }
+    const [p] = await sql`SELECT * FROM brew_programs WHERE id = ${programId || ""}`;
+    if (!p) return reply({ error: "Loyalty program not found." }, 404);
+    return reply({ program: publicProgram(p) });
+  } catch { return reply({ error: "Could not load the workspace. Check the database connection." }, 500); }
+}
+
+export async function POST(req) {
+  if (!hasDatabase()) return reply({ error: "Database is not connected." }, 503);
+  try {
+    const b = await req.json();
+    const sql = await store();
+    if (b.action === "create") {
+      const s = settings(b);
+      if (!s.name || !s.reward) return reply({ error: "Enter a café name and reward." }, 400);
+      const programId = id(), ownerKey = id();
+      await sql`INSERT INTO brew_programs (id, owner_key, name, reward, goal, color, logo) VALUES (${programId}, ${ownerKey}, ${s.name}, ${s.reward}, ${s.goal}, ${s.color}, ${s.logo})`;
+      return reply({ ownerKey });
+    }
+    if (b.action === "join") {
+      const customer = clean(b.customer, 60), programId = clean(b.programId, 80);
+      if (!customer) return reply({ error: "Enter your name." }, 400);
+      const [p] = await sql`SELECT id FROM brew_programs WHERE id = ${programId}`;
+      if (!p) return reply({ error: "Program not found." }, 404);
+      const cardId = id(), eventId = id();
+      await sql.transaction([
+        sql`INSERT INTO brew_cards (id, program_id, customer) VALUES (${cardId}, ${programId}, ${customer})`,
+        sql`INSERT INTO brew_events (id, program_id, card_id, kind) VALUES (${eventId}, ${programId}, ${cardId}, 'joined')`
+      ]);
+      return reply({ cardId });
+    }
+    const key = req.headers.get("x-owner-key") || "";
+    const [p] = await sql`SELECT * FROM brew_programs WHERE owner_key = ${key}`;
+    if (!p) return reply({ error: "Workspace not found." }, 404);
+    if (b.action === "update") {
+      const s = settings(b);
+      if (!s.name || !s.reward) return reply({ error: "Enter a café name and reward." }, 400);
+      await sql`UPDATE brew_programs SET name=${s.name}, reward=${s.reward}, goal=${s.goal}, color=${s.color}, logo=${s.logo} WHERE id=${p.id}`;
+      return reply({ ok: true });
+    }
+    if (b.action === "stamp" || b.action === "redeem") {
+      const cardId = clean(b.cardId, 80), eventId = id();
+      if (b.action === "stamp") {
+        const result = await sql`WITH changed AS (
+          UPDATE brew_cards SET stamps=stamps+1 WHERE id=${cardId} AND program_id=${p.id} AND stamps < (SELECT goal FROM brew_programs WHERE id=${p.id}) RETURNING id
+        ) INSERT INTO brew_events (id, program_id, card_id, kind) SELECT ${eventId}, ${p.id}, id, 'stamp' FROM changed RETURNING id`;
+        if (!result.length) return reply({ error: "Card is full or unavailable." }, 400);
+      } else {
+        const result = await sql`WITH changed AS (
+          UPDATE brew_cards SET stamps=stamps-(SELECT goal FROM brew_programs WHERE id=${p.id}), rewards=rewards+1
+          WHERE id=${cardId} AND program_id=${p.id} AND stamps >= (SELECT goal FROM brew_programs WHERE id=${p.id}) RETURNING id
+        ) INSERT INTO brew_events (id, program_id, card_id, kind) SELECT ${eventId}, ${p.id}, id, 'redeemed' FROM changed RETURNING id`;
+        if (!result.length) return reply({ error: "Reward is not ready." }, 400);
+      }
+      return reply({ ok: true });
+    }
+    return reply({ error: "Unknown action." }, 400);
+  } catch { return reply({ error: "Could not save changes. Check the database connection." }, 500); }
+}
