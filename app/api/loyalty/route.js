@@ -32,7 +32,7 @@ export async function GET(req) {
     const programId = url.searchParams.get("program");
     const cardId = url.searchParams.get("card");
     if (cardId) {
-      const [c] = await sql`SELECT * FROM brew_cards WHERE id = ${cardId}`;
+      const [c] = await sql`SELECT * FROM brew_cards WHERE id = ${cardId} AND archived_at IS NULL`;
       if (!c) return reply({ error: "Card not found." }, 404);
       const [p] = await sql`SELECT * FROM brew_programs WHERE id = ${c.program_id}`;
       return reply({ program: publicProgram(p), card: { id: c.id, customer: c.customer, stamps: c.stamps, rewards: c.rewards } });
@@ -67,6 +67,13 @@ export async function POST(req) {
       ]);
       return reply({ cardId });
     }
+    if (b.action === "find-card") {
+      const programId = clean(b.programId, 80), code = clean(b.code, 12).toLowerCase();
+      if (!/^[a-f0-9]{12}$/.test(code)) return reply({ error: "Enter the 12-character member code." }, 400);
+      const matches = await sql`SELECT id FROM brew_cards WHERE program_id=${programId} AND LEFT(id,12)=${code} AND archived_at IS NULL LIMIT 2`;
+      if (matches.length !== 1) return reply({ error: "Card not found. Check the member code." }, 404);
+      return reply({ cardId: matches[0].id });
+    }
     const key = req.headers.get("x-owner-key") || "";
     const [p] = await sql`SELECT * FROM brew_programs WHERE owner_key = ${key}`;
     if (!p) return reply({ error: "Workspace not found." }, 404);
@@ -76,17 +83,33 @@ export async function POST(req) {
       await sql`UPDATE brew_programs SET name=${s.name}, reward=${s.reward}, goal=${s.goal}, color=${s.color}, logo=${s.logo} WHERE id=${p.id}`;
       return reply({ ok: true });
     }
+    if (b.action === "archive" || b.action === "restore") {
+      const cardId = clean(b.cardId, 80);
+      const rows = b.action === "archive"
+        ? await sql`UPDATE brew_cards SET archived_at=now() WHERE id=${cardId} AND program_id=${p.id} AND archived_at IS NULL RETURNING id`
+        : await sql`UPDATE brew_cards SET archived_at=NULL WHERE id=${cardId} AND program_id=${p.id} AND archived_at IS NOT NULL RETURNING id`;
+      if (!rows.length) return reply({ error: "Customer card unavailable." }, 400);
+      return reply({ ok: true });
+    }
+    if (b.action === "remove-stamp") {
+      const cardId = clean(b.cardId, 80), eventId = id();
+      const rows = await sql`WITH changed AS (
+        UPDATE brew_cards SET stamps=stamps-1 WHERE id=${cardId} AND program_id=${p.id} AND archived_at IS NULL AND stamps>0 RETURNING id
+      ) INSERT INTO brew_events (id,program_id,card_id,kind) SELECT ${eventId},${p.id},id,'removed' FROM changed RETURNING id`;
+      if (!rows.length) return reply({ error: "No stamp to remove." }, 400);
+      return reply({ ok: true });
+    }
     if (b.action === "stamp" || b.action === "redeem") {
       const cardId = clean(b.cardId, 80), eventId = id();
       if (b.action === "stamp") {
         const result = await sql`WITH changed AS (
-          UPDATE brew_cards SET stamps=stamps+1 WHERE id=${cardId} AND program_id=${p.id} AND stamps < (SELECT goal FROM brew_programs WHERE id=${p.id}) RETURNING id
+          UPDATE brew_cards SET stamps=stamps+1 WHERE id=${cardId} AND program_id=${p.id} AND archived_at IS NULL AND stamps < (SELECT goal FROM brew_programs WHERE id=${p.id}) RETURNING id
         ) INSERT INTO brew_events (id, program_id, card_id, kind) SELECT ${eventId}, ${p.id}, id, 'stamp' FROM changed RETURNING id`;
         if (!result.length) return reply({ error: "Card is full or unavailable." }, 400);
       } else {
         const result = await sql`WITH changed AS (
           UPDATE brew_cards SET stamps=stamps-(SELECT goal FROM brew_programs WHERE id=${p.id}), rewards=rewards+1
-          WHERE id=${cardId} AND program_id=${p.id} AND stamps >= (SELECT goal FROM brew_programs WHERE id=${p.id}) RETURNING id
+          WHERE id=${cardId} AND program_id=${p.id} AND archived_at IS NULL AND stamps >= (SELECT goal FROM brew_programs WHERE id=${p.id}) RETURNING id
         ) INSERT INTO brew_events (id, program_id, card_id, kind) SELECT ${eventId}, ${p.id}, id, 'redeemed' FROM changed RETURNING id`;
         if (!result.length) return reply({ error: "Reward is not ready." }, 400);
       }

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { LayoutDashboard, CreditCard, Users, QrCode, Settings2, Coffee, Plus, ArrowUpRight, Gift, Sparkles, Stamp, Share2, Copy, Check, X, ChevronRight, Store, Menu, UserPlus, RotateCcw, ExternalLink, Info, Palette, Link2 } from "lucide-react";
 import QRCode from "qrcode";
 import { Brand, LoyaltyCard } from "./components";
+import CustomerDirectory from "./customer-directory";
 
 const colors = ["#285b4c","#8b452f","#435b85","#704c76","#263c3a"];
 const sample = {
@@ -24,7 +25,7 @@ const nav = [
   ["Overview",LayoutDashboard],["Loyalty program",CreditCard],["Customers",Users],["Share & QR",QrCode],["Settings",Settings2]
 ];
 const initial = {name:"",reward:"Buy 8 coffees, get 1 free",goal:8,color:colors[0]};
-const eventText = {stamp:"Stamp added",redeemed:"Reward redeemed",joined:"Joined loyalty program"};
+const eventText = {stamp:"Stamp added",redeemed:"Reward redeemed",joined:"Joined loyalty program",removed:"Stamp removed"};
 const eventIcon = {stamp:Stamp,redeemed:Gift,joined:UserPlus};
 const uid = () => globalThis.crypto.randomUUID();
 
@@ -46,6 +47,7 @@ export default function Studio() {
   const [data,setData] = useState(sample), [mode,setMode] = useState("sample"), [connected,setConnected] = useState(false);
   const [ownerKey,setOwnerKey] = useState(""), [tab,setTab] = useState("Overview"), [modal,setModal] = useState("");
   const [form,setForm] = useState(initial), [customer,setCustomer] = useState(""), [busy,setBusy] = useState(false);
+  const [duplicateConfirmed,setDuplicateConfirmed] = useState(false);
   const [notice,setNotice] = useState(""), [qr,setQr] = useState(""), [mobileNav,setMobileNav] = useState(false);
   const [origin,setOrigin] = useState(""), [ready,setReady] = useState(false);
 
@@ -76,8 +78,10 @@ export default function Studio() {
     else setQr("");
   },[mode,origin,data.program.id]);
   const {program,cards,events} = data;
-  const totalStamps = cards.reduce((n,c)=>n+c.stamps,0);
-  const totalRewards = cards.reduce((n,c)=>n+c.rewards,0);
+  const activeCards = cards.filter(c=>!c.archived_at);
+  const matchingCustomers = customer.trim() ? activeCards.filter(c=>c.customer.trim().toLowerCase()===customer.trim().toLowerCase()) : [];
+  const totalStamps = activeCards.reduce((n,c)=>n+c.stamps,0);
+  const totalRewards = activeCards.reduce((n,c)=>n+c.rewards,0);
   const joinUrl = mode === "live" ? origin+"/join/"+program.id : "";
   const saveLocal = d => {setData(d);setMode("demo");localStorage.setItem("brewstamp-demo",JSON.stringify(d));};
   const go = t => {setTab(t);setMobileNav(false);};
@@ -114,14 +118,21 @@ export default function Studio() {
     });
   }
   async function changeCard(c,action) {
+    let success=false;
     await perform(async()=>{
       if(mode === "live") {await api(action,{cardId:c.id},ownerKey);await loadOwner(ownerKey);}
       else {
-        const updated={...c,stamps:action==="stamp"?c.stamps+1:c.stamps-program.goal,rewards:c.rewards+(action==="redeem"?1:0)};
-        saveLocal({...data,cards:cards.map(x=>x.id===c.id?updated:x),events:[{id:uid(),customer:c.customer,kind:action==="stamp"?"stamp":"redeemed",created_at:new Date().toISOString()},...events].slice(0,30)});
+        const updated={...c,
+          stamps:action==="stamp"?c.stamps+1:action==="redeem"?c.stamps-program.goal:action==="remove-stamp"?Math.max(0,c.stamps-1):c.stamps,
+          rewards:c.rewards+(action==="redeem"?1:0),
+          archived_at:action==="archive"?new Date().toISOString():action==="restore"?null:c.archived_at};
+        const kind=action==="stamp"?"stamp":action==="redeem"?"redeemed":"removed";
+        saveLocal({...data,cards:cards.map(x=>x.id===c.id?updated:x),events:action==="archive"||action==="restore"?events:[{id:uid(),customer:c.customer,kind,created_at:new Date().toISOString()},...events].slice(0,30)});
       }
-      setNotice(action==="stamp"?"Stamp added.":"Reward redeemed.");
+      setNotice(({stamp:"Stamp added.",redeem:"Reward redeemed.",archive:"Card archived.",restore:"Card restored.","remove-stamp":"Stamp removed."})[action]);
+      success=true;
     });
+    return success;
   }
   async function copy(text) {
     try {await navigator.clipboard.writeText(text);setNotice("Link copied.");}
@@ -129,7 +140,7 @@ export default function Studio() {
   }
   function share() {go("Share & QR");}
   const statItems = [
-    ["Customers",cards.length,Users,"peach"],["Active stamps",totalStamps,Stamp,"mint"],["Rewards claimed",totalRewards,Gift,"lavender"]
+    ["Customers",activeCards.length,Users,"peach"],["Active stamps",totalStamps,Stamp,"mint"],["Rewards claimed",totalRewards,Gift,"lavender"]
   ];
   function Activity() {
     return <section className="panel activity"><div className="panel-heading"><div><div className="eyebrow">YOUR ACTIVITY</div><h2>Recent activity</h2></div><button className="text-btn" onClick={()=>go("Customers")}>View customers <ChevronRight size={16}/></button></div>
@@ -154,7 +165,7 @@ export default function Studio() {
         <div className="stats">{statItems.map(([label,value,Icon,tone])=><div className="stat" key={label}><span className={"stat-icon "+tone}><Icon size={21}/></span><div><span>{label}</span><strong>{value}</strong></div></div>)}</div>
         <div className="dashboard-grid">
           <section className="panel program-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR PROGRAM</div><h2>Loyalty card</h2></div><button className="subtle-btn" onClick={openEdit}>Edit <Settings2 size={15}/></button></div>
-            <LoyaltyCard program={program} card={{stamps:Math.min(3,program.goal)}} preview/>
+            <LoyaltyCard program={program} card={{stamps:0}} preview/>
             <div className="panel-actions"><button className="primary" onClick={share}><Share2 size={17}/> Share card</button><button className="subtle-btn" onClick={()=>go("Loyalty program")}>Program details <ArrowUpRight size={16}/></button></div>
           </section>
           <Activity/>
@@ -166,8 +177,7 @@ export default function Studio() {
       </>}
       {tab==="Customers" && <>
         <div className="page-title"><div><div className="eyebrow">MEMBER DIRECTORY</div><h1>Customers</h1><p>Add stamps and redeem completed rewards.</p></div><button className="primary" onClick={()=>setModal("customer")}><Plus size={18}/> Add customer</button></div>
-        <section className="panel"><div className="panel-heading"><h2>Customer cards</h2><span className="count-pill">{cards.length} members</span></div>
-        {cards.length ? <div className="customer-list">{cards.map(c=><div className="customer-row" key={c.id}><span className="initials">{c.customer.slice(0,1).toUpperCase()}</span><div className="customer-info"><strong>{c.customer}</strong><span>{c.stamps}/{program.goal} stamps · {c.rewards} rewards</span><div className="progress"><i style={{width:Math.min(100,c.stamps/program.goal*100)+"%"}}/></div></div>{mode==="live"&&<button className="icon-btn" aria-label={"Copy card link for "+c.customer} onClick={()=>copy(origin+"/card/"+c.id)}><Copy size={16}/></button>}<button className="subtle-btn" disabled={busy} onClick={()=>changeCard(c,c.stamps>=program.goal?"redeem":"stamp")}>{c.stamps>=program.goal?<><Gift size={16}/> Redeem</>:<><Plus size={16}/> Stamp</>}</button></div>)}</div>:<div className="empty">No customers yet. Add one or share your join link.</div>}</section>
+        <CustomerDirectory cards={cards} goal={program.goal} mode={mode} origin={origin} busy={busy} onAction={changeCard} onCopy={copy}/>
       </>}
       {tab==="Share & QR" && <>
         <div className="page-title"><div><div className="eyebrow">CUSTOMER ENROLLMENT</div><h1>Share & QR</h1><p>Let customers join your loyalty program from their phones.</p></div></div>
@@ -184,7 +194,9 @@ export default function Studio() {
     {notice&&<div className="toast" role="status"><Check size={17}/>{notice}</div>}
     {modal && <div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setModal("");}}><div className="dialog" role="dialog" aria-modal="true" aria-label={modal==="customer"?"Add customer":"Program settings"}>
       <div className="dialog-head"><div><div className="eyebrow">{modal==="customer"?"CUSTOMER CARD":"LOYALTY PROGRAM"}</div><h2>{modal==="create"?"Create program":modal==="edit"?"Edit program":"Add customer"}</h2></div><button className="icon-btn" onClick={()=>setModal("")} aria-label="Close"><X size={19}/></button></div>
-      {modal==="customer"?<form onSubmit={addCustomer}><label className="field">Customer name<input required maxLength={60} value={customer} onChange={e=>setCustomer(e.target.value)} placeholder="e.g. Aanya Sharma"/></label><button className="primary" disabled={busy}>Add customer</button></form>:
+      {modal==="customer"?<form onSubmit={addCustomer}><p className="form-hint">Use this for a new member only. For returning members, search their name or member code in Customer cards.</p><label className="field">Customer name<input required maxLength={60} value={customer} onChange={e=>{setCustomer(e.target.value);setDuplicateConfirmed(false);}} placeholder="e.g. Aanya Sharma"/></label>
+        {matchingCustomers.length>0&&<label className="duplicate-warning"><input type="checkbox" required checked={duplicateConfirmed} onChange={e=>setDuplicateConfirmed(e.target.checked)}/> A customer with this name already exists. Confirm this is a different person.</label>}
+        <button className="primary" disabled={busy}>Add customer</button></form>:
       <form onSubmit={submitProgram}>
         <label className="field">Café name<input required maxLength={70} value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="e.g. The Daily Grind"/></label>
         <label className="field">Reward description<input required maxLength={90} value={form.reward} onChange={e=>setForm({...form,reward:e.target.value})}/></label>
