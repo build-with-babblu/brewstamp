@@ -4,6 +4,7 @@ import { LayoutDashboard, CreditCard, Users, QrCode, Settings2, Coffee, Plus, Ar
 import QRCode from "qrcode";
 import { Brand, LoyaltyCard } from "./components";
 import CustomerDirectory from "./customer-directory";
+import CustomerPicker from "./customer-picker";
 
 const colors = ["#285b4c","#8b452f","#435b85","#704c76","#263c3a"];
 const sample = {
@@ -32,7 +33,7 @@ const uid = () => globalThis.crypto.randomUUID();
 async function api(action, data, key) {
   const res = await fetch("/api/loyalty", {method:"POST",headers:{"Content-Type":"application/json", ...(key ? {"x-owner-key":key} : {})},body:JSON.stringify({action,...data})});
   const json = await res.json();
-  if (!res.ok) throw new Error(json.error || "Something went wrong.");
+  if (!res.ok) {const error=new Error(json.error || "Something went wrong.");error.duplicate=json.duplicate;throw error;}
   return json;
 }
 function when(date) {
@@ -46,8 +47,8 @@ function when(date) {
 export default function Studio() {
   const [data,setData] = useState(sample), [mode,setMode] = useState("sample"), [connected,setConnected] = useState(false);
   const [ownerKey,setOwnerKey] = useState(""), [tab,setTab] = useState("Overview"), [modal,setModal] = useState("");
-  const [form,setForm] = useState(initial), [customer,setCustomer] = useState(""), [busy,setBusy] = useState(false);
-  const [duplicateConfirmed,setDuplicateConfirmed] = useState(false);
+  const [form,setForm] = useState(initial), [busy,setBusy] = useState(false);
+  const [directoryQuery,setDirectoryQuery] = useState("");
   const [notice,setNotice] = useState(""), [qr,setQr] = useState(""), [mobileNav,setMobileNav] = useState(false);
   const [origin,setOrigin] = useState(""), [ready,setReady] = useState(false);
 
@@ -79,12 +80,11 @@ export default function Studio() {
   },[mode,origin,data.program.id]);
   const {program,cards,events} = data;
   const activeCards = cards.filter(c=>!c.archived_at);
-  const matchingCustomers = customer.trim() ? activeCards.filter(c=>c.customer.trim().toLowerCase()===customer.trim().toLowerCase()) : [];
   const totalStamps = activeCards.reduce((n,c)=>n+c.stamps,0);
   const totalRewards = activeCards.reduce((n,c)=>n+c.rewards,0);
   const joinUrl = mode === "live" ? origin+"/join/"+program.id : "";
   const saveLocal = d => {setData(d);setMode("demo");localStorage.setItem("brewstamp-demo",JSON.stringify(d));};
-  const go = t => {setTab(t);setMobileNav(false);};
+  const go = t => {if(t==="Customers")setDirectoryQuery("");setTab(t);setMobileNav(false);};
   const openCreate = () => {setForm(initial);setModal("create");};
   const openEdit = () => {setForm({...program});setModal("edit");};
   async function perform(fn) {
@@ -105,17 +105,18 @@ export default function Studio() {
       setModal("");setTab("Overview");setNotice(modal === "create" ? "Loyalty program created." : "Program updated.");
     });
   }
-  async function addCustomer(e) {
-    e.preventDefault();
-    await perform(async()=>{
-      if(!customer.trim()) return;
-      if(mode === "live") {await api("join",{programId:program.id,customer});await loadOwner(ownerKey);}
+  async function addCustomer(customer,confirmDifferentPerson,requestId) {
+    if(busy)return;
+    setBusy(true);
+    try {
+      if(!customer.trim()) throw new Error("Enter a name.");
+      if(mode === "live") {await api("join",{programId:program.id,customer,confirmDifferentPerson,requestId});await loadOwner(ownerKey);}
       else {
         const c={id:uid(),customer:customer.trim(),stamps:0,rewards:0};
         saveLocal({...data,cards:[c,...cards],events:[{id:uid(),customer:c.customer,kind:"joined",created_at:new Date().toISOString()},...events]});
       }
-      setCustomer("");setModal("");setNotice("Customer added.");
-    });
+      setModal("");setNotice("Customer added.");
+    } finally {setBusy(false);}
   }
   async function changeCard(c,action) {
     let success=false;
@@ -177,7 +178,7 @@ export default function Studio() {
       </>}
       {tab==="Customers" && <>
         <div className="page-title"><div><div className="eyebrow">MEMBER DIRECTORY</div><h1>Customers</h1><p>Add stamps and redeem completed rewards.</p></div><button className="primary" onClick={()=>setModal("customer")}><Plus size={18}/> Add customer</button></div>
-        <CustomerDirectory cards={cards} goal={program.goal} mode={mode} origin={origin} busy={busy} onAction={changeCard} onCopy={copy}/>
+        <CustomerDirectory key={directoryQuery} initialQuery={directoryQuery} cards={cards} goal={program.goal} mode={mode} origin={origin} busy={busy} onAction={changeCard} onCopy={copy}/>
       </>}
       {tab==="Share & QR" && <>
         <div className="page-title"><div><div className="eyebrow">CUSTOMER ENROLLMENT</div><h1>Share & QR</h1><p>Let customers join your loyalty program from their phones.</p></div></div>
@@ -194,9 +195,7 @@ export default function Studio() {
     {notice&&<div className="toast" role="status"><Check size={17}/>{notice}</div>}
     {modal && <div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setModal("");}}><div className="dialog" role="dialog" aria-modal="true" aria-label={modal==="customer"?"Add customer":"Program settings"}>
       <div className="dialog-head"><div><div className="eyebrow">{modal==="customer"?"CUSTOMER CARD":"LOYALTY PROGRAM"}</div><h2>{modal==="create"?"Create program":modal==="edit"?"Edit program":"Add customer"}</h2></div><button className="icon-btn" onClick={()=>setModal("")} aria-label="Close"><X size={19}/></button></div>
-      {modal==="customer"?<form onSubmit={addCustomer}><p className="form-hint">Use this for a new member only. For returning members, search their name or member code in Customer cards.</p><label className="field">Customer name<input required maxLength={60} value={customer} onChange={e=>{setCustomer(e.target.value);setDuplicateConfirmed(false);}} placeholder="e.g. Aanya Sharma"/></label>
-        {matchingCustomers.length>0&&<label className="duplicate-warning"><input type="checkbox" required checked={duplicateConfirmed} onChange={e=>setDuplicateConfirmed(e.target.checked)}/> A customer with this name already exists. Confirm this is a different person.</label>}
-        <button className="primary" disabled={busy}>Add customer</button></form>:
+      {modal==="customer"?<CustomerPicker cards={cards} busy={busy} onCreate={addCustomer} onOpen={c=>{setDirectoryQuery(c.id.slice(0,12).toUpperCase());setModal("");setTab("Customers");}}/>:
       <form onSubmit={submitProgram}>
         <label className="field">Café name<input required maxLength={70} value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="e.g. The Daily Grind"/></label>
         <label className="field">Reward description<input required maxLength={90} value={form.reward} onChange={e=>setForm({...form,reward:e.target.value})}/></label>

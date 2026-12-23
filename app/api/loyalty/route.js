@@ -56,16 +56,30 @@ export async function POST(req) {
       return reply({ ownerKey });
     }
     if (b.action === "join") {
-      const customer = clean(b.customer, 60), programId = clean(b.programId, 80);
+      const customer = clean(b.customer, 60).replace(/\s+/g," "), programId = clean(b.programId, 80);
       if (!customer) return reply({ error: "Enter your name." }, 400);
       const [p] = await sql`SELECT id FROM brew_programs WHERE id = ${programId}`;
       if (!p) return reply({ error: "Program not found." }, 404);
+      const requestId = clean(b.requestId, 80) || id();
+      const [prior] = await sql`SELECT id FROM brew_cards WHERE join_request_id=${requestId} AND program_id=${programId}`;
+      if (prior) return reply({ cardId: prior.id });
+      if (!b.confirmDifferentPerson) {
+        const [same] = await sql`SELECT id FROM brew_cards WHERE program_id=${programId} AND LOWER(TRIM(customer))=LOWER(${customer}) AND archived_at IS NULL LIMIT 1`;
+        if (same) return reply({ error: "This name is already registered. Open the existing card or confirm this is a different person.", duplicate: true }, 409);
+      }
       const cardId = id(), eventId = id();
-      await sql.transaction([
-        sql`INSERT INTO brew_cards (id, program_id, customer) VALUES (${cardId}, ${programId}, ${customer})`,
-        sql`INSERT INTO brew_events (id, program_id, card_id, kind) VALUES (${eventId}, ${programId}, ${cardId}, 'joined')`
-      ]);
-      return reply({ cardId });
+      const [created] = await sql`WITH added AS (
+        INSERT INTO brew_cards (id,program_id,customer,join_request_id)
+        VALUES (${cardId},${programId},${customer},${requestId})
+        ON CONFLICT (join_request_id) DO NOTHING RETURNING id
+      ), logged AS (
+        INSERT INTO brew_events (id,program_id,card_id,kind)
+        SELECT ${eventId},${programId},id,'joined' FROM added RETURNING card_id
+      ) SELECT card_id FROM logged`;
+      if (created) return reply({ cardId: created.card_id });
+      const [repeated] = await sql`SELECT id FROM brew_cards WHERE join_request_id=${requestId} AND program_id=${programId}`;
+      if (repeated) return reply({ cardId: repeated.id });
+      return reply({ error: "Please try again." }, 409);
     }
     if (b.action === "find-card") {
       const programId = clean(b.programId, 80), code = clean(b.code, 12).toLowerCase();

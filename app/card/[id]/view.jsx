@@ -2,11 +2,12 @@
 import { useEffect, useState } from "react";
 import { RefreshCw, Gift, Copy } from "lucide-react";
 import { Brand, LoyaltyCard } from "../../components";
+import { rememberCard } from "../../../lib/browser-cards";
 
 export default function CardView({id}) {
   const [data,setData]=useState(null),[error,setError]=useState(""),[message,setMessage]=useState("");
   async function refresh() {
-    try {const r=await fetch("/api/loyalty?card="+encodeURIComponent(id),{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error);setData(d);setError("");}
+    try {const r=await fetch("/api/loyalty?card="+encodeURIComponent(id),{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error);setData(d);setError("");rememberCard(d.program.id,d.card);}
     catch(e){setError(e.message||"Unable to load card.");}
   }
   useEffect(()=>{refresh();const t=setInterval(refresh,15000);return()=>clearInterval(t);},[id]);

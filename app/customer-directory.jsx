@@ -4,8 +4,8 @@ import { Search, Plus, Gift, Copy, Archive, RotateCcw, Minus, X } from "lucide-r
 
 const memberCode = id => id.slice(0,12).toUpperCase();
 
-export default function CustomerDirectory({cards,goal,mode,origin,busy,onAction,onCopy}) {
-  const [query,setQuery]=useState(""), [archived,setArchived]=useState(false), [confirm,setConfirm]=useState(null);
+export default function CustomerDirectory({cards,goal,mode,origin,busy,onAction,onCopy,initialQuery=""}) {
+  const [query,setQuery]=useState(initialQuery), [archived,setArchived]=useState(false), [confirm,setConfirm]=useState(null);
   const filtered=cards.filter(c=>Boolean(c.archived_at)===archived &&
     (c.customer.toLowerCase().includes(query.trim().toLowerCase()) || memberCode(c.id).includes(query.trim().toUpperCase())));
   const labels={"archive":"Archive card","restore":"Restore card","remove-stamp":"Remove one stamp"};

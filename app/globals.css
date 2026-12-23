@@ -112,6 +112,14 @@ h2{font-family:Georgia,"Times New Roman",serif;font-size:27px;font-weight:500;le
 .customer-info .member-label{font-size:10px;letter-spacing:.4px}
 .customer-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .duplicate-warning{display:flex;align-items:flex-start;gap:8px;background:#f8ebd9;color:#714c2f;border-radius:10px;padding:10px;margin:10px 0;font-size:13px;line-height:1.4}
+.picker-tabs,.saved-cards{display:flex;gap:8px;margin:10px 0 16px;flex-wrap:wrap}
+.active-tab{background:#dcecdf;border-color:#89aa92}
+.field select{display:block;width:100%;border:1px solid #d8e0d5;border-radius:10px;background:#fffefa;color:var(--ink);padding:11px 12px;margin-top:6px;font:inherit}
+.picker-results{max-height:230px;overflow:auto;display:grid;gap:6px}
+.picker-result{display:grid;text-align:left;gap:3px;padding:10px;border:1px solid var(--line);background:#fffefa;border-radius:10px}
+.picker-result span{font-size:11px;color:var(--muted)}
+.saved-cards{padding:12px;border:1px solid var(--line);border-radius:12px}
+.saved-cards strong{width:100%;font-size:13px}
 @media(min-width:1500px){.content{padding-top:48px}.panel{padding:28px}.loyal-card{padding:27px}}
 @media(max-width:1050px){.sidebar{width:205px;padding-left:13px;padding-right:13px}.main{margin-left:205px;width:calc(100% - 205px)}.content{padding:28px 25px}.topbar{padding:0 25px}.dashboard-grid{grid-template-columns:1fr}.stat{padding:15px;gap:9px}}
 @media(max-width:700px){.mobile-bar{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:#19392f;padding:11px 16px;z-index:10}.mobile-bar .icon-btn{color:#f4f3e8;background:#35594a;border-color:#456151}.sidebar{display:none;top:57px;width:230px;bottom:auto;min-height:340px}.sidebar.show{display:flex}.sidebar>.brand,.side-bottom{display:none}.side-label{margin:8px 12px}.main{margin:0;width:100%}.topbar{height:49px;padding:0 16px}.content{padding:23px 16px}.page-title{align-items:flex-start;flex-direction:column}.stats{gap:8px}.stat{flex-direction:column;align-items:flex-start;padding:11px;gap:8px;border-radius:13px}.stat-icon{width:34px;height:34px;border-radius:10px}.stat strong{font-size:23px}.stat span:not(.stat-icon){font-size:10px}.panel{padding:16px}.panel-heading{flex-wrap:wrap}.loyal-card{padding:17px}.stamp{width:25px;height:25px}.public-page{padding:16px}.public-box{margin:25px auto;padding:19px}}
