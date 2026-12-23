@@ -24,7 +24,7 @@ export function LoyaltyCard({ program, card, preview = false }) {
     <div className="stamp-row" aria-label={`${card?.stamps || 0} of ${count} stamps`}>
       {Array.from({length:count}, (_,i)=><span className={"stamp " + (i < (card?.stamps || 0) ? "filled" : "")} key={i}>{i < (card?.stamps || 0) ? <Coffee size={15}/> : i+1}</span>)}
     </div>
-    <div className="loyal-bottom"><span>{preview ? "CARD PREVIEW" : card?.customer || "MEMBER CARD"}</span><span><Sparkles size={13}/> {card?.stamps || 0}/{count} stamps</span></div>
+    <div className="loyal-bottom"><span>{preview ? "CARD PREVIEW" : (card?.customer || "MEMBER CARD")+(card?.member_label?" · "+card.member_label:"")}</span><span><Sparkles size={13}/> {card?.stamps || 0}/{count} stamps</span></div>
     {!preview && card?.id && <div className="member-code">Member code · {card.id.slice(0,12).toUpperCase()}</div>}
   </div>;
 }

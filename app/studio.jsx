@@ -32,7 +32,8 @@ const uid = () => globalThis.crypto.randomUUID();
 
 async function api(action, data, key) {
   const res = await fetch("/api/loyalty", {method:"POST",headers:{"Content-Type":"application/json", ...(key ? {"x-owner-key":key} : {})},body:JSON.stringify({action,...data})});
-  const json = await res.json();
+  let json;
+  try {json=await res.json();} catch {throw new Error("The server could not complete the request. Please try again.");}
   if (!res.ok) {const error=new Error(json.error || "Something went wrong.");error.duplicate=json.duplicate;throw error;}
   return json;
 }
@@ -105,32 +106,33 @@ export default function Studio() {
       setModal("");setTab("Overview");setNotice(modal === "create" ? "Loyalty program created." : "Program updated.");
     });
   }
-  async function addCustomer(customer,confirmDifferentPerson,requestId) {
+  async function addCustomer(customer,confirmDifferentPerson,requestId,memberLabel) {
     if(busy)return;
     setBusy(true);
     try {
       if(!customer.trim()) throw new Error("Enter a name.");
-      if(mode === "live") {await api("join",{programId:program.id,customer,confirmDifferentPerson,requestId});await loadOwner(ownerKey);}
+      if(mode === "live") {await api("join",{programId:program.id,customer,confirmDifferentPerson,requestId,memberLabel});await loadOwner(ownerKey);}
       else {
-        const c={id:uid(),customer:customer.trim(),stamps:0,rewards:0};
+        const c={id:uid(),customer:customer.trim(),member_label:memberLabel||"",stamps:0,rewards:0};
         saveLocal({...data,cards:[c,...cards],events:[{id:uid(),customer:c.customer,kind:"joined",created_at:new Date().toISOString()},...events]});
       }
-      setModal("");setNotice("Customer added.");
+      setDirectoryQuery("");setModal("");setNotice("Customer added.");
     } finally {setBusy(false);}
   }
-  async function changeCard(c,action) {
+  async function changeCard(c,action,value="") {
     let success=false;
     await perform(async()=>{
-      if(mode === "live") {await api(action,{cardId:c.id},ownerKey);await loadOwner(ownerKey);}
+      if(mode === "live") {await api(action==="label"?"label-card":action,{cardId:c.id,memberLabel:value},ownerKey);await loadOwner(ownerKey);}
       else {
         const updated={...c,
           stamps:action==="stamp"?c.stamps+1:action==="redeem"?c.stamps-program.goal:action==="remove-stamp"?Math.max(0,c.stamps-1):c.stamps,
           rewards:c.rewards+(action==="redeem"?1:0),
-          archived_at:action==="archive"?new Date().toISOString():action==="restore"?null:c.archived_at};
+          archived_at:action==="archive"?new Date().toISOString():action==="restore"?null:c.archived_at,
+          member_label:action==="label"?value:c.member_label};
         const kind=action==="stamp"?"stamp":action==="redeem"?"redeemed":"removed";
-        saveLocal({...data,cards:cards.map(x=>x.id===c.id?updated:x),events:action==="archive"||action==="restore"?events:[{id:uid(),customer:c.customer,kind,created_at:new Date().toISOString()},...events].slice(0,30)});
+        saveLocal({...data,cards:cards.map(x=>x.id===c.id?updated:x),events:["archive","restore","label"].includes(action)?events:[{id:uid(),customer:c.customer,kind,created_at:new Date().toISOString()},...events].slice(0,30)});
       }
-      setNotice(({stamp:"Stamp added.",redeem:"Reward redeemed.",archive:"Card archived.",restore:"Card restored.","remove-stamp":"Stamp removed."})[action]);
+      setNotice(({stamp:"Stamp added.",redeem:"Reward redeemed.",archive:"Card archived.",restore:"Card restored.","remove-stamp":"Stamp removed.",label:"Member label updated."})[action]);
       success=true;
     });
     return success;
@@ -195,7 +197,7 @@ export default function Studio() {
     {notice&&<div className="toast" role="status"><Check size={17}/>{notice}</div>}
     {modal && <div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setModal("");}}><div className="dialog" role="dialog" aria-modal="true" aria-label={modal==="customer"?"Add customer":"Program settings"}>
       <div className="dialog-head"><div><div className="eyebrow">{modal==="customer"?"CUSTOMER CARD":"LOYALTY PROGRAM"}</div><h2>{modal==="create"?"Create program":modal==="edit"?"Edit program":"Add customer"}</h2></div><button className="icon-btn" onClick={()=>setModal("")} aria-label="Close"><X size={19}/></button></div>
-      {modal==="customer"?<CustomerPicker cards={cards} busy={busy} onCreate={addCustomer} onOpen={c=>{setDirectoryQuery(c.id.slice(0,12).toUpperCase());setModal("");setTab("Customers");}}/>:
+      {modal==="customer"?<CustomerPicker cards={cards} busy={busy} onCreate={addCustomer} onRefresh={async()=>{try{if(mode==="live")await loadOwner(ownerKey);setNotice("Members refreshed.");}catch(e){setNotice(e.message);}}} onOpen={c=>{setDirectoryQuery(c.id.slice(0,12).toUpperCase());setModal("");setTab("Customers");}}/>:
       <form onSubmit={submitProgram}>
         <label className="field">Café name<input required maxLength={70} value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="e.g. The Daily Grind"/></label>
         <label className="field">Reward description<input required maxLength={90} value={form.reward} onChange={e=>setForm({...form,reward:e.target.value})}/></label>

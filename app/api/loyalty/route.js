@@ -35,7 +35,7 @@ export async function GET(req) {
       const [c] = await sql`SELECT * FROM brew_cards WHERE id = ${cardId} AND archived_at IS NULL`;
       if (!c) return reply({ error: "Card not found." }, 404);
       const [p] = await sql`SELECT * FROM brew_programs WHERE id = ${c.program_id}`;
-      return reply({ program: publicProgram(p), card: { id: c.id, customer: c.customer, stamps: c.stamps, rewards: c.rewards } });
+      return reply({ program: publicProgram(p), card: { id: c.id, customer: c.customer, stamps: c.stamps, rewards: c.rewards, member_label: c.member_label } });
     }
     const [p] = await sql`SELECT * FROM brew_programs WHERE id = ${programId || ""}`;
     if (!p) return reply({ error: "Loyalty program not found." }, 404);
@@ -63,14 +63,18 @@ export async function POST(req) {
       const requestId = clean(b.requestId, 80) || id();
       const [prior] = await sql`SELECT id FROM brew_cards WHERE join_request_id=${requestId} AND program_id=${programId}`;
       if (prior) return reply({ cardId: prior.id });
-      if (!b.confirmDifferentPerson) {
-        const [same] = await sql`SELECT id FROM brew_cards WHERE program_id=${programId} AND LOWER(TRIM(customer))=LOWER(${customer}) AND archived_at IS NULL LIMIT 1`;
-        if (same) return reply({ error: "This name is already registered. Open the existing card or confirm this is a different person.", duplicate: true }, 409);
+      const memberLabel = clean(b.memberLabel, 40);
+      const [same] = await sql`SELECT id FROM brew_cards WHERE program_id=${programId} AND LOWER(TRIM(customer))=LOWER(${customer}) AND archived_at IS NULL LIMIT 1`;
+      if (same && (!b.confirmDifferentPerson || !memberLabel))
+        return reply({ error: "This name already exists. Open the existing card or enter a distinguishing label for a different person.", duplicate: true }, 409);
+      if (same) {
+        const [labelMatch] = await sql`SELECT id FROM brew_cards WHERE program_id=${programId} AND LOWER(TRIM(customer))=LOWER(${customer}) AND LOWER(member_label)=LOWER(${memberLabel}) AND archived_at IS NULL LIMIT 1`;
+        if (labelMatch) return reply({ error: "This name and label already exist. Open the existing card.", duplicate: true }, 409);
       }
       const cardId = id(), eventId = id();
       const [created] = await sql`WITH added AS (
-        INSERT INTO brew_cards (id,program_id,customer,join_request_id)
-        VALUES (${cardId},${programId},${customer},${requestId})
+        INSERT INTO brew_cards (id,program_id,customer,join_request_id,member_label)
+        VALUES (${cardId},${programId},${customer},${requestId},${memberLabel})
         ON CONFLICT (join_request_id) DO NOTHING RETURNING id
       ), logged AS (
         INSERT INTO brew_events (id,program_id,card_id,kind)
@@ -96,6 +100,12 @@ export async function POST(req) {
       if (!s.name || !s.reward) return reply({ error: "Enter a café name and reward." }, 400);
       await sql`UPDATE brew_programs SET name=${s.name}, reward=${s.reward}, goal=${s.goal}, color=${s.color}, logo=${s.logo} WHERE id=${p.id}`;
       return reply({ ok: true });
+    }
+    if (b.action === "label-card") {
+      const cardId=clean(b.cardId,80), label=clean(b.memberLabel,40);
+      const rows=await sql`UPDATE brew_cards SET member_label=${label} WHERE id=${cardId} AND program_id=${p.id} RETURNING id`;
+      if (!rows.length) return reply({error:"Customer card unavailable."},400);
+      return reply({ok:true});
     }
     if (b.action === "archive" || b.action === "restore") {
       const cardId = clean(b.cardId, 80);
