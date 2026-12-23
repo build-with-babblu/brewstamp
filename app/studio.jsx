@@ -5,6 +5,7 @@ import QRCode from "qrcode";
 import { Brand, LoyaltyCard } from "./components";
 import CustomerDirectory from "./customer-directory";
 import CustomerPicker from "./customer-picker";
+import ScanCard from "./scan-card";
 
 const colors = ["#285b4c","#8b452f","#435b85","#704c76","#263c3a"];
 const sample = {
@@ -179,7 +180,7 @@ export default function Studio() {
         <section className="panel narrow"><LoyaltyCard program={program} card={{stamps:0}} preview/><div className="detail-lines"><p><strong>Reward</strong> {program.reward}</p><p><strong>Stamp goal</strong> {program.goal} stamps</p></div><button className="primary" onClick={share}><Share2 size={17}/> Share program</button></section>
       </>}
       {tab==="Customers" && <>
-        <div className="page-title"><div><div className="eyebrow">MEMBER DIRECTORY</div><h1>Customers</h1><p>Add stamps and redeem completed rewards.</p></div><button className="primary" onClick={()=>setModal("customer")}><Plus size={18}/> Add customer</button></div>
+        <div className="page-title"><div><div className="eyebrow">MEMBER DIRECTORY</div><h1>Customers</h1><p>Add stamps and redeem completed rewards.</p></div><div className="customer-actions"><button className="subtle-btn" onClick={()=>perform(async()=>{await loadOwner(ownerKey);setModal("scan");})} disabled={mode!=="live"||busy}><QrCode size={17}/> Scan card</button><button className="primary" onClick={()=>setModal("customer")}><Plus size={18}/> Add customer</button></div></div>
         <CustomerDirectory key={directoryQuery} initialQuery={directoryQuery} cards={cards} goal={program.goal} mode={mode} origin={origin} busy={busy} onAction={changeCard} onCopy={copy}/>
       </>}
       {tab==="Share & QR" && <>
@@ -196,8 +197,9 @@ export default function Studio() {
     </main>
     {notice&&<div className="toast" role="status"><Check size={17}/>{notice}</div>}
     {modal && <div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setModal("");}}><div className="dialog" role="dialog" aria-modal="true" aria-label={modal==="customer"?"Add customer":"Program settings"}>
-      <div className="dialog-head"><div><div className="eyebrow">{modal==="customer"?"CUSTOMER CARD":"LOYALTY PROGRAM"}</div><h2>{modal==="create"?"Create program":modal==="edit"?"Edit program":"Add customer"}</h2></div><button className="icon-btn" onClick={()=>setModal("")} aria-label="Close"><X size={19}/></button></div>
-      {modal==="customer"?<CustomerPicker cards={cards} busy={busy} onCreate={addCustomer} onRefresh={async()=>{try{if(mode==="live")await loadOwner(ownerKey);setNotice("Members refreshed.");}catch(e){setNotice(e.message);}}} onOpen={c=>{setDirectoryQuery(c.id.slice(0,12).toUpperCase());setModal("");setTab("Customers");}}/>:
+      <div className="dialog-head"><div><div className="eyebrow">{modal==="customer"||modal==="scan"?"CUSTOMER CARD":"LOYALTY PROGRAM"}</div><h2>{modal==="create"?"Create program":modal==="edit"?"Edit program":modal==="scan"?"Scan card":"Add customer"}</h2></div><button className="icon-btn" onClick={()=>setModal("")} aria-label="Close"><X size={19}/></button></div>
+      {modal==="scan"?<ScanCard program={program} cards={cards} busy={busy} onAction={changeCard} onClose={()=>setModal("")}/>:
+      modal==="customer"?<CustomerPicker cards={cards} busy={busy} onCreate={addCustomer} onRefresh={async()=>{try{if(mode==="live")await loadOwner(ownerKey);setNotice("Members refreshed.");}catch(e){setNotice(e.message);}}} onOpen={c=>{setDirectoryQuery(c.id.slice(0,12).toUpperCase());setModal("");setTab("Customers");}}/>:
       <form onSubmit={submitProgram}>
         <label className="field">Café name<input required maxLength={70} value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="e.g. The Daily Grind"/></label>
         <label className="field">Reward description<input required maxLength={90} value={form.reward} onChange={e=>setForm({...form,reward:e.target.value})}/></label>

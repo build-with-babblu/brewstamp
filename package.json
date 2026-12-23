@@ -13,6 +13,7 @@
   "type": "module",
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
+    "jsqr": "^1.4.0",
     "lucide-react": "^1.96.0",
     "next": "^16.5.3",
     "qrcode": "^1.5.4",
