@@ -152,7 +152,8 @@ export default function Studio() {
     </section>;
   }
   return <div className="app-shell">
-    <div className="mobile-bar"><Brand small/><button className="icon-btn" onClick={()=>setMobileNav(!mobileNav)} aria-label="Toggle menu"><Menu size={22}/></button></div>
+    <div className="mobile-bar"><Brand small/><button className="icon-btn" onClick={()=>setMobileNav(!mobileNav)} aria-label="Toggle menu" aria-expanded={mobileNav}><Menu size={22}/></button></div>
+    {mobileNav&&<button className="mobile-backdrop" aria-label="Close menu" onClick={()=>setMobileNav(false)}/>}
     <aside className={"sidebar "+(mobileNav?"show":"")}>
       <Brand/>
       <div className="side-label">WORKSPACE</div>
