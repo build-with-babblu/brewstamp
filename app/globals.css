@@ -31,6 +31,7 @@ nav{display:grid;gap:5px}
 .main{margin-left:248px;width:calc(100% - 248px);min-width:0}
 .topbar{height:70px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 42px;background:#fafbf7}
 .breadcrumb{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}.breadcrumb strong{color:var(--ink);font-weight:600}
+.workspace-crumb{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .status,.count-pill{display:inline-flex;align-items:center;gap:7px;padding:7px 11px;border-radius:30px;background:#ecefe7;color:#586a5b;font-size:11px;font-weight:650}
 .status i{height:7px;width:7px;border-radius:50%;background:#ad8953}.status.live i{background:#459966}
 .content{max-width:1450px;margin:auto;padding:38px 42px 20px}

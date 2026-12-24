@@ -53,6 +53,8 @@ export default function Studio() {
   const [directoryQuery,setDirectoryQuery] = useState("");
   const [notice,setNotice] = useState(""), [qr,setQr] = useState(""), [mobileNav,setMobileNav] = useState(false);
   const [origin,setOrigin] = useState(""), [ready,setReady] = useState(false);
+  const [workspaceLoadError,setWorkspaceLoadError] = useState("");
+  const [ownerLinkPending,setOwnerLinkPending] = useState(false);
 
   async function loadOwner(key) {
     const r = await fetch("/api/loyalty",{headers:{"x-owner-key":key},cache:"no-store"});
@@ -60,20 +62,30 @@ export default function Studio() {
     if (!r.ok) throw new Error(d.error || "Could not load workspace.");
     setData(d); setMode("live"); setOwnerKey(key);
     localStorage.setItem("brewstamp-owner",key);
+    setWorkspaceLoadError("");
   }
   useEffect(()=>{
     setOrigin(window.location.origin);
     const fragment = new URLSearchParams(window.location.hash.slice(1)).get("owner");
-    if (fragment) window.history.replaceState(null,"",window.location.pathname);
+    if(fragment)setOwnerLinkPending(true);
     fetch("/api/loyalty?status=1").then(r=>r.json()).then(async s=>{
       setConnected(s.connected);
       const key = fragment || localStorage.getItem("brewstamp-owner");
-      if (s.connected && key) { try { await loadOwner(key); } catch(e) { setNotice(e.message); } }
+      if (s.connected && key) {
+        try {
+          await loadOwner(key);
+          if(fragment)window.history.replaceState(null,"",window.location.pathname);
+        } catch(e) { setWorkspaceLoadError("Could not open this café workspace. Reload the page or open the saved owner link again."); }
+      }
       else if (!s.connected) {
+        if(fragment)setWorkspaceLoadError("The database did not connect. Your owner link is still in the address bar. Reload and try again.");
         const saved = localStorage.getItem("brewstamp-demo");
         if (saved) { try {setData(JSON.parse(saved));setMode("demo");} catch {} }
       }
-    }).catch(()=>setNotice("Could not check database status.")).finally(()=>setReady(true));
+    }).catch(()=>{
+      if(fragment)setWorkspaceLoadError("Could not connect to your café dashboard. Your owner link is still in the address bar. Reload and try again.");
+      else setNotice("Could not check database status.");
+    }).finally(()=>{setReady(true);setOwnerLinkPending(false);});
   },[]);
   useEffect(()=>{if(notice){const t=setTimeout(()=>setNotice(""),4500);return()=>clearTimeout(t)}},[notice]);
   useEffect(()=>{
@@ -162,8 +174,10 @@ export default function Studio() {
       <div className="workspace"><span className="avatar"><Store size={19}/></span><span><strong>{program.name}</strong><small>{mode==="live"?"Owner workspace":"Preview workspace"}</small></span></div></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{tab}</strong></div><div className={"status "+(mode==="live"?"live":"")}><i/>{mode==="live"?"Live workspace":"Preview mode"}</div></header>
+      <header className="topbar"><div className="breadcrumb"><span className="workspace-crumb">{program.name}</span><ChevronRight size={14}/> <strong>{tab}</strong></div><div className={"status "+(mode==="live"?"live":"")}><i/>{mode==="live"?"Live workspace":"Preview mode"}</div></header>
       <div className="content">
+      {ownerLinkPending&&<div className="preview-banner" role="status"><Info size={17}/><span>Opening {program.name} dashboard…</span></div>}
+      {workspaceLoadError&&<div className="preview-banner" role="alert"><Info size={17}/><span>{workspaceLoadError}</span><button className="text-btn" onClick={()=>window.location.reload()}>Reload</button></div>}
       {tab==="Overview" && <>
         <div className="page-title"><div><div className="eyebrow">CAFÉ LOYALTY STUDIO</div><h1>Dashboard overview</h1><p>Manage your café’s loyalty program in one place.</p></div><button className="primary" onClick={openCreate} disabled={!ready}><Plus size={18}/> Create program</button></div>
         {mode!=="live" && <div className="preview-banner"><Info size={17}/><span>{mode==="sample"?"You’re exploring a sample café. Create your own program to get started.": "Your preview is saved on this device."} {!connected && "Connect a database to share live cards across devices."}</span></div>}
