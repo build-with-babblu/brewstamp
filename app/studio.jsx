@@ -9,21 +9,7 @@ import ScanCard from "./scan-card";
 import Admin from "./admin";
 
 const colors = ["#285b4c","#8b452f","#435b85","#704c76","#263c3a"];
-const sample = {
-  program: {id:"sample", name:"The Daily Grind", reward:"Buy 8 coffees, get 1 free", goal:8, color:colors[0]},
-  cards: [
-    {id:"s1",customer:"Aarav Mehta",stamps:5,rewards:0},
-    {id:"s2",customer:"Sara Khan",stamps:8,rewards:0},
-    {id:"s3",customer:"Riya Shah",stamps:3,rewards:1},
-    {id:"s4",customer:"Kabir Rao",stamps:2,rewards:0}
-  ],
-  events: [
-    {id:"e1",customer:"Sara Khan",kind:"stamp",created_at:null},
-    {id:"e2",customer:"Aarav Mehta",kind:"stamp",created_at:null},
-    {id:"e3",customer:"Riya Shah",kind:"redeemed",created_at:null},
-    {id:"e4",customer:"Kabir Rao",kind:"joined",created_at:null}
-  ]
-};
+const blank = {program:{id:"",name:"",reward:"",goal:8,color:colors[0],logo:""},cards:[],events:[]};
 const nav = [
   ["Overview",LayoutDashboard],["Loyalty program",CreditCard],["Customers",Users],["Share & QR",QrCode],["Settings",Settings2]
 ];
@@ -40,7 +26,7 @@ async function api(action, data, key) {
   return json;
 }
 function when(date) {
-  if (!date) return "Sample activity";
+  if (!date) return "Just now";
   const minutes = Math.floor((Date.now()-new Date(date).getTime())/60000);
   if (minutes < 1) return "Just now";
   if (minutes < 60) return minutes+" min ago";
@@ -48,7 +34,7 @@ function when(date) {
 }
 
 export default function Studio() {
-  const [data,setData] = useState(sample), [mode,setMode] = useState("sample"), [connected,setConnected] = useState(false);
+  const [data,setData] = useState(blank), [mode,setMode] = useState("empty"), [connected,setConnected] = useState(false);
   const [cafe,setCafe] = useState(null), [programs,setPrograms] = useState([]), [selectedOffer,setSelectedOffer] = useState("");
   const [adminKey,setAdminKey] = useState("");
   const [ownerKey,setOwnerKey] = useState(""), [tab,setTab] = useState("Overview"), [modal,setModal] = useState("");
@@ -85,11 +71,7 @@ export default function Studio() {
           if(fragment)window.history.replaceState(null,"",window.location.pathname);
         } catch(e) { setWorkspaceLoadError("Could not open this café workspace. Reload the page or open the saved owner link again."); }
       }
-      else if (!s.connected) {
-        if(fragment)setWorkspaceLoadError("The database did not connect. Your owner link is still in the address bar. Reload and try again.");
-        const saved = localStorage.getItem("brewstamp-demo");
-        if (saved) { try {setData(JSON.parse(saved));setMode("demo");} catch {} }
-      }
+      else if (!s.connected && fragment)setWorkspaceLoadError("The database did not connect. Your owner link is still in the address bar. Reload and try again.");
     }).catch(()=>{
       if(fragment)setWorkspaceLoadError("Could not connect to your café dashboard. Your owner link is still in the address bar. Reload and try again.");
       else setNotice("Could not check database status.");
@@ -106,7 +88,7 @@ export default function Studio() {
   const totalStamps = activeCards.reduce((n,c)=>n+c.stamps,0);
   const totalRewards = activeCards.reduce((n,c)=>n+c.rewards,0);
   const joinUrl = mode === "live" && activeProgram ? origin+"/join/"+program.id : "";
-  const saveLocal = d => {setData(d);setMode("demo");localStorage.setItem("brewstamp-demo",JSON.stringify(d));};
+  const saveLocal = d => {setData(d);setMode("demo");};
   const go = t => {if(t==="Customers")setDirectoryQuery("");setTab(t);setMobileNav(false);};
   const openCreate = () => {setForm(initial);setModal("create");};
   const startOffer = () => {if(mode!=="live"&&connected){setNotice("Open your private admin dashboard link to create a café workspace first.");return;}openCreate();};
@@ -124,8 +106,7 @@ export default function Studio() {
       if(!settings.name || !settings.reward) throw new Error("Enter a café name and reward.");
       if(modal === "create") {
         if(mode === "live") {const r=await api("create-offer",settings,ownerKey);await loadOwner(ownerKey,r.programId);}
-        else if(connected) throw new Error("Create a café workspace from the admin dashboard first.");
-        else saveLocal({program:{...settings,id:uid()},cards:[],events:[]});
+        else throw new Error("Open a café owner link to create an offer.");
       } else if(mode === "live") {await api("update",{...settings,programId:program.id},ownerKey);await loadOwner(ownerKey,program.id);}
       else saveLocal({...data,program:{...program,...settings}});
       setModal("");setTab("Overview");setNotice(modal === "create" ? "Loyalty program created." : "Program updated.");
@@ -176,6 +157,7 @@ export default function Studio() {
     </section>;
   }
   if(adminKey) return <Admin initialKey={adminKey}/>;
+  if(mode==="empty") return <div className="admin-shell"><header className="admin-top"><Brand/><span className="status"><i/>Private workspace</span></header><main className="admin-content"><div className="eyebrow">CAFÉ LOYALTY STUDIO</div><h1>Welcome to BuildStamp</h1>{!ready?<p className="admin-intro">Checking for a saved café workspace…</p>:ownerLinkPending?<p className="admin-intro">Opening the café owner workspace…</p>:workspaceLoadError?<div className="admin-error" role="alert">{workspaceLoadError} <button className="text-btn" onClick={()=>window.location.reload()}>Reload</button></div>:<p className="admin-intro">Open your private admin link to create a café workspace, or open a café owner link to manage its offers. No demo café or sample customers are loaded.</p>}</main></div>;
   return <div className="app-shell">
     <div className="mobile-bar"><Brand small/><button className="icon-btn" onClick={()=>setMobileNav(!mobileNav)} aria-label="Toggle menu" aria-expanded={mobileNav}><Menu size={22}/></button></div>
     {mobileNav&&<button className="mobile-backdrop" aria-label="Close menu" onClick={()=>setMobileNav(false)}/>}
@@ -194,7 +176,7 @@ export default function Studio() {
       {mode==="live"&&programs.length>0&&<div className="offer-tabs" role="tablist" aria-label="Café offers">{programs.map((offer,i)=><button key={offer.id} role="tab" aria-selected={offer.id===selectedOffer} className={offer.id===selectedOffer?"offer-tab active":"offer-tab"} onClick={()=>selectOffer(offer.id)}>{offer.name||`Offer ${i+1}`}</button>)}</div>}
       {tab==="Overview" && <>
         <div className="page-title"><div><div className="eyebrow">CAFÉ OWNER DASHBOARD</div><h1>{cafe?.name||"Dashboard overview"}</h1><p>{activeProgram?`Manage ${program.name} customers and reward stamps.`:"Create up to three loyalty offers for your café."}</p></div><button className="primary" onClick={startOffer} disabled={!ready||(mode==="live"&&programs.length>=3)}><Plus size={18}/> {mode==="live"?`Add offer (${programs.length}/3)`:connected?"Admin required":"Preview offer"}</button></div>
-        {mode!=="live" && <div className="preview-banner"><Info size={17}/><span>{mode==="sample"?"You’re exploring a sample café. Create your own program to get started.": "Your preview is saved on this device."} {!connected && "Connect a database to share live cards across devices."}</span></div>}
+        {mode==="demo" && <div className="preview-banner"><Info size={17}/><span>Your local preview is saved on this device. Open a live café owner link to share customers and stamps across devices.</span></div>}
         {!activeProgram?<section className="panel narrow"><h2>Set up your first offer</h2><p>Create a coffee, sandwich, burger, or other loyalty offer. Each offer gets its own QR code and customer cards.</p><button className="primary" onClick={startOffer}><Plus size={17}/> Create first offer</button></section>:<><div className="stats">{statItems.map(([label,value,Icon,tone])=><div className="stat" key={label}><span className={"stat-icon "+tone}><Icon size={21}/></span><div><span>{label}</span><strong>{value}</strong></div></div>)}</div>
         <div className="dashboard-grid">
           <section className="panel program-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR PROGRAM</div><h2>Loyalty card</h2></div><button className="subtle-btn" onClick={openEdit}>Edit <Settings2 size={15}/></button></div>
@@ -219,9 +201,9 @@ export default function Studio() {
       {tab==="Settings" && <>
         <div className="page-title"><div><div className="eyebrow">WORKSPACE SETTINGS</div><h1>Settings</h1><p>Manage your program and workspace access.</p></div></div>
         <section className="panel narrow"><h2>Café offers</h2><p>{programs.length} of 3 offers created. Each offer has its own customer cards, stamps and QR link.</p>{activeProgram&&<button className="primary" onClick={openEdit}><Settings2 size={17}/> Edit selected offer</button>}{programs.length<3&&<button className="subtle-btn" onClick={startOffer}><Plus size={16}/> Add offer</button>}
-        <div className="divider"/><h2>Workspace access</h2>{mode==="live"?<><p>Save your private owner link to reopen this dashboard on another device. Anyone with this link can manage this workspace.</p><button className="subtle-btn" onClick={()=>copy(origin+"/#owner="+ownerKey)}><Copy size={16}/> Copy owner link</button><button className="subtle-btn" onClick={()=>{localStorage.removeItem("brewstamp-owner");setOwnerKey("");setCafe(null);setPrograms([]);setSelectedOffer("");setData(sample);setMode("sample");setTab("Overview");setNotice("Workspace closed on this device.");}}>Close workspace</button></>:<p>Database connection: {connected?"Connected":"Not connected"}. {connected?"Create café workspaces from the private admin dashboard.":"Follow the README to connect a Neon database."}</p>}</section>
+        <div className="divider"/><h2>Workspace access</h2>{mode==="live"?<><p>Save your private owner link to reopen this dashboard on another device. Anyone with this link can manage this workspace.</p><button className="subtle-btn" onClick={()=>copy(origin+"/#owner="+ownerKey)}><Copy size={16}/> Copy owner link</button><button className="subtle-btn" onClick={()=>{localStorage.removeItem("brewstamp-owner");setOwnerKey("");setCafe(null);setPrograms([]);setSelectedOffer("");setData(blank);setMode("empty");setTab("Overview");setNotice("Workspace closed on this device.");}}>Close workspace</button></>:<p>Database connection: {connected?"Connected":"Not connected"}. {connected?"Open a private café owner link to manage its offers.":"Open a private admin or café owner link to use BuildStamp."}</p>}</section>
       </>}
-      <footer className="footer">BrewStamp <span>·</span> Café loyalty studio</footer>
+      <footer className="footer">BuildStamp <span>·</span> Café loyalty studio</footer>
       </div>
     </main>
     {notice&&<div className="toast" role="status"><Check size={17}/>{notice}</div>}

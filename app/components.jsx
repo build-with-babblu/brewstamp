@@ -2,7 +2,7 @@
 import { Coffee, Sparkles } from "lucide-react";
 
 export function Brand({ small = false }) {
-  return <div className={"brand " + (small ? "brand-small" : "")}><span className="brand-mark"><Coffee size={23} strokeWidth={2.1}/></span><span>BrewStamp<span className="brand-dot">.</span></span></div>;
+  return <div className={"brand " + (small ? "brand-small" : "")}><span className="brand-mark"><Coffee size={23} strokeWidth={2.1}/></span><span>BuildStamp<span className="brand-dot">.</span></span></div>;
 }
 
 export function LoyaltyCard({ program, card, preview = false }) {

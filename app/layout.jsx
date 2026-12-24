@@ -1,7 +1,7 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "BrewStamp — Café loyalty studio",
+  title: "BuildStamp — Café loyalty studio",
   description: "Create digital café loyalty cards, share them with customers and manage rewards.",
 };
 
